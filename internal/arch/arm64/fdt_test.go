@@ -1,0 +1,32 @@
+package arm64
+
+import (
+	"bytes"
+	"encoding/binary"
+	"testing"
+)
+
+func TestBuildFDT(t *testing.T) {
+	dtb, err := BuildFDT(FDTConfig{RAMBase: 0x40000000, RAMSize: 0x10000000, CPUs: 2,
+		BootArgs: "console=ttyAMA0", InitrdStart: 0x44000000, InitrdEnd: 0x44100000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	word := binary.BigEndian.Uint32
+	if len(dtb) < 56 || word(dtb) != 0xd00dfeed || word(dtb[4:]) != uint32(len(dtb)) ||
+		word(dtb[20:]) != 17 || word(dtb[24:]) != 16 {
+		t.Fatalf("invalid DTB header: %x", dtb)
+	}
+	structure, strings := word(dtb[8:]), word(dtb[12:])
+	if structure != 56 || strings <= structure || strings > uint32(len(dtb)) ||
+		strings-structure != word(dtb[36:]) || uint32(len(dtb))-strings != word(dtb[32:]) ||
+		word(dtb[strings-4:]) != 9 {
+		t.Fatal("invalid DTB block offsets or structure terminator")
+	}
+	for _, value := range []string{"arm,gic-v3", "arm,pl011", "arm,armv8-timer", "arm,psci-0.2",
+		"chosen", "cpu@1", "console=ttyAMA0", "linux,initrd-start", "linux,initrd-end"} {
+		if !bytes.Contains(dtb, append([]byte(value), 0)) {
+			t.Errorf("missing DTB entry %q", value)
+		}
+	}
+}

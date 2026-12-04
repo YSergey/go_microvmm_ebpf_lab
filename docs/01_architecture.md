@@ -4,7 +4,7 @@
 
 | パッケージ | 責務 |
 | --- | --- |
-| [`cmd/microvmm`](../cmd/microvmm/main.go) | 引数で受け取った ARM64 `Image` を読み込み、`console=ttyAMA0` と標準出力を渡して VMM を起動します。 |
+| [`cmd/microvmm`](../cmd/microvmm/main.go) | ARM64 `Image` を読み込み、カーネル引数、RAM 容量、標準出力を渡して VMM を起動します。 |
 | [`internal/vmm`](../internal/vmm/vmm.go) | ゲスト RAM、カーネル、デバイスツリー、GIC、PL011、vCPU を組み立て、ゲスト実行と終了処理を管理します。 |
 | [`internal/arch/arm64`](../internal/arch/arm64/image.go) | Linux の `Image` ヘッダーを解釈してカーネルをロードし、ゲストに渡す [デバイスツリー](../internal/arch/arm64/fdt.go) を生成します。 |
 | [`internal/memory`](../internal/memory/memory.go) | 匿名メモリマッピングでゲスト RAM を確保し、ゲスト物理アドレス（GPA）で指定された範囲へのアクセスを検査します。 |
@@ -12,9 +12,15 @@
 | [`internal/hypervisor/hvf`](../internal/hypervisor/hvf/vm_darwin_arm64.go) | cgo を介して Hypervisor.framework を呼び出し、VM、メモリマッピング、GIC、vCPU を管理します。 |
 | [`internal/device/bus`](../internal/device/bus/bus.go) と [`internal/device/serial`](../internal/device/serial/pl011.go) | MMIO バスは GPA に対応するデバイスへアクセスを振り分けます。PL011 は UART のレジスタと送信 FIFO をエミュレートします。 |
 
+## VirtIO-MMIO と virtio-blk
+
+[`internal/device/virtio`](../internal/device/virtio/mmio.go) の MMIO トランスポートは、機能交渉、スプリットキューの設定、キュー通知、割り込みの状態と ACK を扱います。キュー通知を受けると、[virtio-blk](../internal/device/virtio/blk.go) がゲスト RAM のディスクリプタを介してブロック要求を処理します。書き込み先を渡さずに構成すると、読み取り専用のデバイスとして動作します。
+
+[`BuildFDT`](../internal/arch/arm64/fdt.go) は `FDTConfig.VirtIOMMIO` に指定された MMIO 範囲と SPI から `virtio,mmio` ノードを生成できます。現在の起動経路では VMM がこの項目を空のまま渡し、MMIO バスには PL011 を登録します。virtio-blk を公開するには、VMM がトランスポートをバスに登録し、同じ範囲と SPI を FDT の設定に渡します。トランスポートの `SetIRQ` で GIC への割り込み通知も接続します。
+
 ## ゲスト実行の流れ
 
-`vmm.Run` は RAM にカーネルとデバイスツリーを配置し、HVF に RAM をマップします。GIC を作成して PL011 を MMIO バスに登録した後、vCPU を生成し、起動レジスタを設定します。配置とレジスタの詳細は [ARM64 の起動手順](02_hypervisor_and_arm64_boot.md) を参照してください。
+`BootConfig.Run` は RAM にカーネルとデバイスツリーを配置し、HVF に RAM をマップします。GIC を作成して PL011 を MMIO バスに登録した後、vCPU を生成し、起動レジスタを設定します。配置とレジスタの詳細は [ARM64 の起動手順](02_hypervisor_and_arm64_boot.md) を参照してください。
 
 ```mermaid
 flowchart TD

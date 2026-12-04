@@ -7,12 +7,22 @@ import (
 	"strings"
 )
 
+// VirtIOMMIODevice is one virtio-mmio register window in the guest physical map.
+// SPI is the GICv3 shared-peripheral index emitted as interrupts = <0 SPI 4>.
+type VirtIOMMIODevice struct {
+	Base uint64
+	Size uint64
+	SPI  uint32
+}
+
 // FDTConfig describes the guest RAM, virtual CPUs, and Linux boot parameters.
+// VirtIOMMIO is optional; a nil or empty slice keeps the historical device tree.
 type FDTConfig struct {
 	RAMBase, RAMSize       uint64
-	CPUs                  uint32
-	BootArgs              string
+	CPUs                   uint32
+	BootArgs               string
 	InitrdStart, InitrdEnd uint64
+	VirtIOMMIO             []VirtIOMMIODevice
 }
 
 // BuildFDT builds a version 17 device tree for an ARM64 Virt guest.
@@ -32,6 +42,9 @@ func BuildFDT(cfg FDTConfig) ([]byte, error) {
 	if hasInitrd && (cfg.InitrdStart < cfg.RAMBase || cfg.InitrdEnd <= cfg.InitrdStart ||
 		cfg.InitrdEnd > cfg.RAMBase+cfg.RAMSize) {
 		return nil, fmt.Errorf("ARM64 Virt initrd range is outside guest RAM or empty")
+	}
+	if err := validateVirtIOMMIO(cfg.VirtIOMMIO); err != nil {
+		return nil, err
 	}
 
 	f := fdtWriter{names: make(map[string]uint32)}
@@ -94,6 +107,14 @@ func BuildFDT(cfg FDTConfig) ([]byte, error) {
 	f.cells("clocks", 2, 2)
 	f.str("clock-names", "uartclk\x00apb_pclk")
 	f.end()
+	for _, dev := range cfg.VirtIOMMIO {
+		f.begin(fmt.Sprintf("virtio_mmio@%x", dev.Base))
+		f.str("compatible", "virtio,mmio")
+		f.reg("reg", dev.Base, dev.Size)
+		f.cells("interrupts", 0, dev.SPI, 4) // SPI, level-high
+		f.prop("dma-coherent", nil)
+		f.end()
+	}
 	f.end()
 	f.token(9) // FDT_END
 
@@ -109,6 +130,20 @@ func BuildFDT(cfg FDTConfig) ([]byte, error) {
 	}
 	dtb = append(dtb, f.structure...)
 	return append(dtb, f.strings...), nil
+}
+
+func validateVirtIOMMIO(devices []VirtIOMMIODevice) error {
+	for i, dev := range devices {
+		if dev.Size == 0 || dev.Base > math.MaxUint64-dev.Size {
+			return fmt.Errorf("invalid ARM64 VirtIO-MMIO range")
+		}
+		for _, earlier := range devices[:i] {
+			if dev.Base < earlier.Base+earlier.Size && earlier.Base < dev.Base+dev.Size {
+				return fmt.Errorf("overlapping ARM64 VirtIO-MMIO ranges")
+			}
+		}
+	}
+	return nil
 }
 
 type fdtWriter struct {

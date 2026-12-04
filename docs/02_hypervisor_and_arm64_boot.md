@@ -9,7 +9,7 @@
 | `0x08000000` | GICv3 のディストリビューター |
 | `0x080a0000` | GICv3 のリディストリビューター |
 | `0x09000000` | PL011 の MMIO 領域（4 KiB） |
-| `0x40000000` | ゲスト RAM の先頭（256 MiB） |
+| `0x40000000` | ゲスト RAM の先頭（既定の容量は 256 MiB。CLI の `--memory-mib` で指定できます） |
 
 PL011 の割り込みはデバイスツリーに SPI 番号 1 として記述され、HVF には GIC の割り込み ID 33 として渡されます。
 
@@ -23,3 +23,9 @@ PL011 の割り込みはデバイスツリーに SPI 番号 1 として記述さ
 [`hv_vcpu_run`](../internal/hypervisor/hvf/vcpu_darwin_arm64.go) の呼び出しは、vCPU の生成やレジスタ操作と同じ OS スレッドで行います。専用の goroutine を `runtime.LockOSThread` でそのスレッドに固定し、チャネルで操作を受け付けます。
 
 HVF 向けの [VMM テスト](../internal/vmm/vmm_darwin_arm64_test.go) では、ARM64 の短い命令列が PL011 に `V` を書き込み、PSCI の `SYSTEM_OFF` を呼ぶことを確認します。Linux の起動には、別途 [ゲストカーネルの準備](03_linux_ebpf_sandbox_guide.md) が必要です。
+
+## VirtIO デバイスをゲストに公開する条件
+
+現在の起動経路は、PL011 を MMIO バスに登録してデバイスツリーで Linux に通知します。VirtIO-MMIO のノードは `BuildFDT` が `FDTConfig.VirtIOMMIO` から生成します。VMM がバスに登録した領域の先頭アドレスとサイズ、および GIC の SPI 番号をここに渡すと、Linux がトランスポートを検出できます。現在の VMM はこの設定を空のまま渡します。
+
+ディスク上のルートファイルシステムを使うには、VMM へのデバイスの組み込みと、CLI からのディスクイメージの指定が必要です。現行の起動手順は [Kali Linux を起動する](03_linux_ebpf_sandbox_guide.md#kali-linux-を起動する)を参照してください。

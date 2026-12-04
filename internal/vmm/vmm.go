@@ -17,9 +17,33 @@ import (
 	"github.com/YSergey/go_microvmm_ebpf_lab/internal/memory"
 )
 
+const ramBase = 0x40000000
+
+type BootConfig struct {
+	bootArgs string
+	ramSize  uint64
+}
+
+func NewBootConfig(bootArgs string, memoryMiB uint64) (BootConfig, error) {
+	// Guest memory must fit in a Go slice and its physical end must not overflow.
+	if memoryMiB == 0 || memoryMiB > uint64(^uint(0)>>1)>>20 {
+		return BootConfig{}, fmt.Errorf("invalid guest RAM size: %d MiB", memoryMiB)
+	}
+	return BootConfig{bootArgs: bootArgs, ramSize: memoryMiB << 20}, nil
+}
+
+// Run boots an arm64 Image with 256 MiB of guest RAM.
+func Run(image []byte, bootArgs string, output io.Writer) error {
+	return (BootConfig{bootArgs: bootArgs, ramSize: 256 << 20}).Run(image, output)
+}
+
 // Run boots an arm64 Image and returns nil when the guest requests PSCI power off.
-func Run(image []byte, bootArgs string, output io.Writer) (err error) {
-	const ramBase, ramSize, uartBase = 0x40000000, 256 << 20, 0x09000000
+func (config BootConfig) Run(image []byte, output io.Writer) (err error) {
+	const uartBase = 0x09000000
+	ramSize := config.ramSize
+	if ramSize == 0 {
+		return errors.New("guest RAM size must be positive")
+	}
 	ram, err := memory.NewGuestMemoryAt(ramBase, ramSize)
 	if err != nil {
 		return err
@@ -29,7 +53,7 @@ func Run(image []byte, bootArgs string, output io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	dtb, err := arm64.BuildFDT(arm64.FDTConfig{RAMBase: ramBase, RAMSize: ramSize, CPUs: 1, BootArgs: bootArgs})
+	dtb, err := arm64.BuildFDT(arm64.FDTConfig{RAMBase: ramBase, RAMSize: ramSize, CPUs: 1, BootArgs: config.bootArgs})
 	if err != nil {
 		return err
 	}

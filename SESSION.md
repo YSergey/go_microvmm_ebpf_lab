@@ -23,6 +23,13 @@
 3. スクリプトが終了コード `0` で終わることを確認します。
    失敗した場合は、ビルド、署名、テスト実行のどの段階で止まったかを出力から確認します。
 
+## Phase 2 の現状
+
+VirtIO-MMIO トランスポートと virtio-blk はデバイスパッケージに実装されています。
+現在の VMM の起動経路では PL011 を MMIO バスに登録します。
+virtio-blk をゲストから使うには、VMM でのデバイス登録とデバイスツリーへの掲載が必要です。
+CLI は `--kernel`、`--cmdline`、`--memory-mib` に対応しています。シリアル出力は標準出力で確認できます。raw TTY による対話操作には、標準入力と PL011 の受信側をつなぐ処理が必要です。
+
 ## Linux ゲストを起動する
 
 1. [Linux ゲストでの eBPF 実験](docs/03_linux_ebpf_sandbox_guide.md)に沿って、非圧縮の ARM64 Linux `Image` を用意します。
@@ -33,7 +40,7 @@
    ./bin/microvmm /path/to/arch/arm64/boot/Image
    ```
 
-3. ホストの標準出力でゲストの起動ログを確認します。
+3. ホストの標準出力でゲストの起動ログを確認します。終了手順と Kali の準備は[起動ガイド](docs/03_linux_ebpf_sandbox_guide.md#kali-linux-を起動する)を参照してください。
    eBPF 実験の結果は、ゲストの `/init` がシリアルコンソールに出力した内容で確認します。
 
 ## 次の作業に引き継ぐ
